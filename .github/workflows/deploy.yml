@@ -28,3 +28,63 @@ jobs:
             echo "❌ Either SSH_PRIVATE_KEY or SSH_PASSWORD must be configured in GitHub Actions Secrets."
             exit 1
           fi
+
+      - name: Install sshpass if password auth is configured
+        if: ${{ secrets.SSH_PASSWORD != '' }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass
+
+      - name: Deploy via SSH
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_PROJECT_DIR: ${{ secrets.SERVER_PROJECT_DIR }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          RECEIPT_API_KEY: ${{ secrets.RECEIPT_API_KEY }}
+          REQUIRE_API_KEY: ${{ vars.REQUIRE_API_KEY || secrets.REQUIRE_API_KEY }}
+          MODEL_ID: ${{ vars.MODEL_ID || secrets.MODEL_ID }}
+          MAX_FILE_SIZE_BYTES: ${{ vars.MAX_FILE_SIZE_BYTES || secrets.MAX_FILE_SIZE_BYTES }}
+          MAX_IMAGE_SIDE: ${{ vars.MAX_IMAGE_SIDE || secrets.MAX_IMAGE_SIDE }}
+          LOAD_MODEL_ON_STARTUP: ${{ vars.LOAD_MODEL_ON_STARTUP || secrets.LOAD_MODEL_ON_STARTUP }}
+          APP_PORT: ${{ vars.APP_PORT || '7860' }}
+        run: |
+          set -e
+          echo "🔑 Connecting to ${SERVER_USER}@${SERVER_HOST}:${SERVER_PORT:-22}..."
+
+          if [ -n "${SSH_PASSWORD:-}" ]; then
+            echo "ℹ️ SSH Password: [CONFIGURED]"
+          else
+            echo "ℹ️ SSH Password: [NOT SET]"
+          fi
+          if [ -n "${SSH_PRIVATE_KEY:-}" ]; then
+            echo "ℹ️ SSH Private Key: [CONFIGURED]"
+          else
+            echo "ℹ️ SSH Private Key: [NOT SET]"
+          fi
+
+          SSH_KEY_ARGS=""
+          if [ -n "${SSH_PRIVATE_KEY:-}" ]; then
+            mkdir -p "$HOME/.ssh"
+            printf '%s\n' "${SSH_PRIVATE_KEY}" | tr -d '\r' > "$HOME/.ssh/id_rsa"
+            chmod 600 "$HOME/.ssh/id_rsa"
+            SSH_KEY_ARGS="-i $HOME/.ssh/id_rsa"
+          fi
+
+          SSH_OPTS="-p ${SERVER_PORT:-22} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+
+          run_ssh() {
+            if [ -n "${SSH_PASSWORD:-}" ]; then
+              export SSHPASS="${SSH_PASSWORD}"
+              if [ -z "${SSH_PRIVATE_KEY:-}" ]; then
+                sshpass -e ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no $SSH_OPTS "${SERVER_USER}@${SERVER_HOST}" "$@"
+              else
+                sshpass -e ssh $SSH_KEY_ARGS $SSH_OPTS "${SERVER_USER}@${SERVER_HOST}" "$@"
+              fi
+            else
+              ssh -o PreferredAuthentications=publickey $SSH_KEY_ARGS $SSH_OPTS "${SERVER_USER}@${SERVER_HOST}" "$@"
+            fi
+          }
