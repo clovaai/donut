@@ -1,0 +1,30 @@
+name: Deploy Production
+
+on:
+  push:
+    tags:
+      - "*-release"
+  workflow_dispatch:
+
+jobs:
+  deploy_production:
+    name: Deploy to VPS (Docker)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate required SSH & server secrets
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+        run: |
+          set -e
+          if [ -z "${SERVER_HOST:-}" ] || [ -z "${SERVER_USER:-}" ]; then
+            echo "❌ SERVER_HOST and SERVER_USER must be configured in GitHub Actions Secrets."
+            exit 1
+          fi
+          if [ -z "${SSH_PRIVATE_KEY:-}" ] && [ -z "${SSH_PASSWORD:-}" ]; then
+            echo "❌ Either SSH_PRIVATE_KEY or SSH_PASSWORD must be configured in GitHub Actions Secrets."
+            exit 1
+          fi
